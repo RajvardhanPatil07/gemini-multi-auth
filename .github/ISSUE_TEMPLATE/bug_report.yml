@@ -1,0 +1,48 @@
+name: Bug Report
+description: Report a reproducible problem.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please do not include API keys, OAuth tokens, or full credential files.
+  - type: input
+    id: version
+    attributes:
+      label: gemini-multi-auth version
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: input
+    id: gemini
+    attributes:
+      label: Official Gemini CLI version
+      placeholder: "gemini --version"
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - macOS
+        - Linux
+        - Windows
+        - WSL
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Reproduction steps
+      description: Include commands and output with secrets redacted.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior

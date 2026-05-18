@@ -1,0 +1,50 @@
+{
+  "name": "gemini-multi-auth",
+  "version": "0.1.0",
+  "description": "Profile and authentication manager for the official Gemini CLI.",
+  "type": "module",
+  "license": "MIT",
+  "keywords": [
+    "gemini",
+    "gemini-cli",
+    "google-gemini",
+    "auth",
+    "profile-manager",
+    "cli"
+  ],
+  "bin": {
+    "gemini-multi-auth": "./dist/main.js",
+    "gemini-multi-auth-gemini": "./dist/wrapper.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md",
+    "SECURITY.md",
+    "docs"
+  ],
+  "scripts": {
+    "clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
+    "build": "npm run clean && tsc -p tsconfig.json",
+    "dev": "tsx src/main.ts",
+    "prepack": "npm run build",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "check": "npm run typecheck && npm run test",
+    "pack:dry": "npm pack --dry-run"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "commander": "^14.0.2",
+    "zod": "^4.1.13"
+  },
+  "devDependencies": {
+    "@types/node": "^25.0.0",
+    "tsx": "^4.21.0",
+    "typescript": "^5.9.3",
+    "vitest": "^4.0.15"
+  }
+}
