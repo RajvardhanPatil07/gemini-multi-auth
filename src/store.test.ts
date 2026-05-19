@@ -43,6 +43,7 @@ describe("profile store", () => {
     const store = await loadStore(root);
     expect(store.activeProfile).toBe("personal");
     expect(store.profiles["personal"]?.authType).toBe("oauth-personal");
+    expect(store.failover.profiles).toEqual([]);
 
     const settings = JSON.parse(
       await fs.readFile(path.join(profileGeminiDir(profile, root), "settings.json"), "utf8")

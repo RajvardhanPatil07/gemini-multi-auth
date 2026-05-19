@@ -82,6 +82,49 @@ Or use the forwarding wrapper:
 gemini-multi-auth-gemini -p "Explain this repository"
 ```
 
+## Quota-Aware Failover
+
+`run-auto` retries a non-interactive Gemini command with the next profile in an
+explicit fallback pool when the previous profile exits with a quota, rate-limit,
+or credits-style error.
+
+Create profiles first:
+
+```bash
+gemini-multi-auth login google --name personal
+gemini-multi-auth login google --name work
+```
+
+Configure the ordered fallback pool:
+
+```bash
+gemini-multi-auth fallback set personal work
+gemini-multi-auth fallback list
+```
+
+Run a command with automatic failover:
+
+```bash
+gemini-multi-auth run-auto -- -p "Explain this repository"
+```
+
+If `personal` exits with a detected quota/rate/credit failure, it is placed on
+cooldown and the same command is retried with `work`.
+
+Useful options:
+
+```bash
+gemini-multi-auth run-auto --cooldown 2h -- -p "Write tests"
+gemini-multi-auth run-auto --profiles personal,work -- -p "Review this file"
+gemini-multi-auth run-auto --max-attempts 2 -- -p "Summarize this repo"
+gemini-multi-auth fallback reset personal
+gemini-multi-auth fallback reset
+```
+
+This is command-level failover. It does not swap accounts inside an already
+running interactive Gemini TUI session, because Gemini loads auth when the
+process starts.
+
 ## Commands
 
 ```bash
@@ -91,7 +134,11 @@ gemini-multi-auth switch <profile>
 gemini-multi-auth remove <profile> --yes
 gemini-multi-auth pin <profile>
 gemini-multi-auth unpin
+gemini-multi-auth fallback set <profile...>
+gemini-multi-auth fallback list
+gemini-multi-auth fallback reset [profile]
 gemini-multi-auth run [profile] -- [gemini args...]
+gemini-multi-auth run-auto [--profiles a,b] [--cooldown 1h] -- [gemini args...]
 gemini-multi-auth doctor
 ```
 
@@ -167,6 +214,10 @@ gemini-multi-auth login api-key --name ai-studio
 This tool is for explicit local profile management, not for bypassing service
 limits. You are responsible for Gemini CLI, Google, API key, and Vertex AI terms
 and quota compliance.
+
+`run-auto` is intended for authorized profiles/projects you control. It is
+transparent about each attempted profile, records cooldowns, and only retries on
+detected quota/rate/credit-style failures.
 
 Read [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) before relying on this for
 shared or regulated machines.

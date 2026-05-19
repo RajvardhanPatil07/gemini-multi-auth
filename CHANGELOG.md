@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0
+
+- Added `fallback` commands to manage an explicit ordered failover pool.
+- Added `run-auto` for command-level quota/rate/credit-aware profile failover.
+- Added cooldown state so exhausted profiles are skipped temporarily.
+- Added tests for failure classification, fallback pool handling, and fake
+  Gemini process failover.
+
 ## 0.1.0
 
 - Initial profile manager and forwarding wrapper.

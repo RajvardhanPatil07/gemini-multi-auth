@@ -27,14 +27,31 @@ const ProfileSchema = z.object({
   notes: z.string().optional()
 });
 
+const FailoverCooldownSchema = z.object({
+  until: z.string(),
+  reason: z.string(),
+  lastFailureAt: z.string(),
+  exitCode: z.number().optional(),
+  matchedPattern: z.string().optional()
+});
+
+const FailoverSchema = z
+  .object({
+    profiles: z.array(z.string()).default([]),
+    cooldowns: z.record(z.string(), FailoverCooldownSchema).default({})
+  })
+  .default({ profiles: [], cooldowns: {} });
+
 const StoreSchema = z.object({
   version: z.literal(STORE_VERSION),
   activeProfile: z.string().optional(),
   profiles: z.record(z.string(), ProfileSchema).default({}),
-  projectPins: z.record(z.string(), z.string()).default({})
+  projectPins: z.record(z.string(), z.string()).default({}),
+  failover: FailoverSchema
 });
 
 export type Profile = z.infer<typeof ProfileSchema>;
+export type FailoverCooldown = z.infer<typeof FailoverCooldownSchema>;
 export type Store = z.infer<typeof StoreSchema>;
 
 export interface ProfileInput {
@@ -63,7 +80,8 @@ export function defaultStore(): Store {
   return {
     version: STORE_VERSION,
     profiles: {},
-    projectPins: {}
+    projectPins: {},
+    failover: { profiles: [], cooldowns: {} }
   };
 }
 
@@ -173,6 +191,90 @@ export async function removeProjectPin(projectPath: string, root = managerRoot()
   return existed;
 }
 
+export async function addFailoverProfiles(
+  profileNames: string[],
+  root = managerRoot()
+): Promise<string[]> {
+  const store = await loadStore(root);
+  const names = normalizeProfileNames(profileNames);
+  assertProfilesExist(store, names);
+  for (const name of names) {
+    if (!store.failover.profiles.includes(name)) {
+      store.failover.profiles.push(name);
+    }
+  }
+  await saveStore(store, root);
+  return store.failover.profiles;
+}
+
+export async function setFailoverProfiles(
+  profileNames: string[],
+  root = managerRoot()
+): Promise<string[]> {
+  const store = await loadStore(root);
+  const names = normalizeProfileNames(profileNames);
+  assertProfilesExist(store, names);
+  store.failover.profiles = [...new Set(names)];
+  await saveStore(store, root);
+  return store.failover.profiles;
+}
+
+export async function removeFailoverProfile(
+  profileName: string,
+  root = managerRoot()
+): Promise<boolean> {
+  const normalized = normalizeProfileName(profileName);
+  const store = await loadStore(root);
+  const before = store.failover.profiles.length;
+  store.failover.profiles = store.failover.profiles.filter((name) => name !== normalized);
+  delete store.failover.cooldowns[normalized];
+  await saveStore(store, root);
+  return store.failover.profiles.length !== before;
+}
+
+export async function clearFailoverProfiles(root = managerRoot()): Promise<void> {
+  const store = await loadStore(root);
+  store.failover.profiles = [];
+  store.failover.cooldowns = {};
+  await saveStore(store, root);
+}
+
+export async function markProfileCooldown(
+  profileName: string,
+  details: {
+    until: string;
+    reason: string;
+    exitCode?: number;
+    matchedPattern?: string;
+  },
+  root = managerRoot()
+): Promise<void> {
+  const normalized = normalizeProfileName(profileName);
+  const store = await loadStore(root);
+  if (!store.profiles[normalized]) throw new CliError(`Profile "${normalized}" does not exist.`);
+  store.failover.cooldowns[normalized] = {
+    until: details.until,
+    reason: details.reason,
+    exitCode: details.exitCode,
+    matchedPattern: details.matchedPattern,
+    lastFailureAt: new Date().toISOString()
+  };
+  await saveStore(store, root);
+}
+
+export async function clearFailoverCooldown(
+  profileName?: string,
+  root = managerRoot()
+): Promise<void> {
+  const store = await loadStore(root);
+  if (profileName) {
+    delete store.failover.cooldowns[normalizeProfileName(profileName)];
+  } else {
+    store.failover.cooldowns = {};
+  }
+  await saveStore(store, root);
+}
+
 export async function resolveProfile(
   requestedName?: string,
   cwd = process.cwd(),
@@ -260,6 +362,8 @@ export async function removeProfile(
       delete store.projectPins[projectPath];
     }
   }
+  store.failover.profiles = store.failover.profiles.filter((profileName) => profileName !== normalized);
+  delete store.failover.cooldowns[normalized];
 
   await deleteVaultSecrets(
     root,
@@ -308,6 +412,19 @@ function assertNoPlaintextSecrets(env: Record<string, string>): void {
     throw new CliError(
       `Refusing to store sensitive env keys in plaintext profile config: ${sensitiveKeys.join(", ")}. Use secretEnv/vault-backed command options instead.`
     );
+  }
+}
+
+function normalizeProfileNames(profileNames: string[]): string[] {
+  const names = profileNames.flatMap((name) => name.split(",")).map(normalizeProfileName);
+  if (names.length === 0) throw new CliError("At least one profile is required.");
+  return names;
+}
+
+function assertProfilesExist(store: Store, profileNames: string[]): void {
+  const missing = profileNames.filter((name) => !store.profiles[name]);
+  if (missing.length > 0) {
+    throw new CliError(`Profile(s) not found: ${missing.join(", ")}`);
   }
 }
 

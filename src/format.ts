@@ -37,6 +37,17 @@ export function formatStatus(params: {
   const pin = findProjectPin(params.store, cwd);
   lines.push(`Project pin: ${pin ? `${pin} (${nearestPinnedPath(params.store, cwd) ?? "current tree"})` : "none"}`);
   lines.push(`Active profile: ${params.store.activeProfile ?? "none"}`);
+  lines.push(`Fallback pool: ${params.store.failover.profiles.length ? params.store.failover.profiles.join(" -> ") : "none"}`);
+  const cooldownEntries = Object.entries(params.store.failover.cooldowns)
+    .filter(([, cooldown]) => Date.parse(cooldown.until) > Date.now())
+    .sort(([a], [b]) => a.localeCompare(b));
+  lines.push(
+    `Fallback cooldowns: ${
+      cooldownEntries.length
+        ? cooldownEntries.map(([name, cooldown]) => `${name} until ${cooldown.until}`).join(", ")
+        : "none"
+    }`
+  );
 
   if (params.profile) {
     lines.push(`Resolved profile: ${params.profile.name}${params.source ? ` (${params.source})` : ""}`);

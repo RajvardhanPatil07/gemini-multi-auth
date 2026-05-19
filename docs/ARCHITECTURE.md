@@ -61,3 +61,20 @@ printf '%s' "$GEMINI_API_KEY" | gemini-multi-auth add api-key --name ci --key-st
 
 At launch time, vault secrets are decrypted in memory and injected only into the
 child Gemini process environment.
+
+## Failover Flow
+
+`run-auto` is a separate command path from the normal wrapper.
+
+```text
+fallback pool -> profile A -> quota/rate/credit failure -> cooldown profile A
+              -> profile B -> same Gemini command
+```
+
+The command captures stdout/stderr while still streaming it to the terminal. If
+the child process exits non-zero and the captured text matches known quota,
+rate-limit, or credits patterns, the profile is marked as cooling down in
+`profiles.json` and the next profile is tried.
+
+Failover is intentionally command-level. It does not mutate auth for an already
+running Gemini TUI process.

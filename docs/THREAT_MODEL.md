@@ -6,6 +6,8 @@
 - Isolate local Gemini auth/config state by profile.
 - Avoid plaintext storage of API keys in manager profile files.
 - Make active profile and project pin state visible and recoverable.
+- Provide transparent command-level failover for authorized profiles when a
+  command hits a quota/rate/credit failure.
 
 ## Non-Goals
 
@@ -13,6 +15,7 @@
 - Enterprise-grade multi-user secret management.
 - Protection from a fully compromised local OS user account.
 - Circumventing Gemini CLI, Google, AI Studio, or Vertex AI policy controls.
+- Hidden or continuous rotation designed to evade provider limits.
 
 ## Protected Data
 
@@ -50,3 +53,5 @@ stores only the path. Users must protect the underlying file.
 - Profile directories and store files are created with owner-only permissions
   where the operating system honors POSIX modes.
 - The wrapper never overwrites or shadows the official `gemini` binary.
+- `run-auto` requires an explicit fallback pool or explicit `--profiles` list,
+  logs each attempted profile, and records cooldowns after quota-like failures.

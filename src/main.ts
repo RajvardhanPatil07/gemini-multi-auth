@@ -13,21 +13,39 @@ import { formatProfileList, formatStatus } from "./format.js";
 import { geminiVersion, launchGemini, normalizeGeminiArgs } from "./gemini.js";
 import { managerRoot, normalizePathForStore } from "./paths.js";
 import {
+  addFailoverProfiles,
+  clearFailoverCooldown,
+  clearFailoverProfiles,
   loadStore,
   profileHome,
+  removeFailoverProfile,
   removeProjectPin,
   removeProfile,
   resolveProfile,
   setActiveProfile,
+  setFailoverProfiles,
   setProjectPin,
   upsertProfile
 } from "./store.js";
+import { parseDuration, runAuto } from "./failover.js";
 
-const VERSION = "0.1.0";
+const VERSION = "0.2.0";
 
 async function main(argv = process.argv): Promise<void> {
   if (argv[2] === "run") {
+    if (argv.slice(3).some((arg) => arg === "--help" || arg === "-h")) {
+      printRunHelp();
+      return;
+    }
     await handleRun(argv.slice(3));
+    return;
+  }
+  if (argv[2] === "run-auto") {
+    if (argv.slice(3).some((arg) => arg === "--help" || arg === "-h")) {
+      printRunAutoHelp();
+      return;
+    }
+    await handleRunAuto(argv.slice(3));
     return;
   }
 
@@ -40,6 +58,11 @@ async function main(argv = process.argv): Promise<void> {
   program
     .command("run [profile]")
     .description("Run the official Gemini CLI with a saved profile. Use `--` before Gemini flags.")
+    .allowUnknownOption(true);
+
+  program
+    .command("run-auto")
+    .description("Run a non-interactive Gemini command with quota-aware fallback. Use `--` before Gemini flags.")
     .allowUnknownOption(true);
 
   program
@@ -139,6 +162,73 @@ async function main(argv = process.argv): Promise<void> {
       const projectPath = normalizePathForStore(options.path);
       const existed = await removeProjectPin(projectPath);
       console.log(existed ? `Removed project pin for ${projectPath}.` : `No pin existed for ${projectPath}.`);
+    });
+
+  const fallback = program
+    .command("fallback")
+    .description("Manage the ordered profile pool used by run-auto.");
+
+  fallback
+    .command("add")
+    .argument("<profiles...>", "profile names to append to the fallback pool")
+    .description("Append profiles to the run-auto fallback pool.")
+    .action(async (profiles: string[]) => {
+      const pool = await addFailoverProfiles(profiles);
+      console.log(`Fallback pool: ${pool.join(" -> ") || "none"}`);
+    });
+
+  fallback
+    .command("set")
+    .argument("<profiles...>", "ordered profile names for the fallback pool")
+    .description("Replace the run-auto fallback pool.")
+    .action(async (profiles: string[]) => {
+      const pool = await setFailoverProfiles(profiles);
+      console.log(`Fallback pool: ${pool.join(" -> ") || "none"}`);
+    });
+
+  fallback
+    .command("remove")
+    .argument("<profile>", "profile name to remove")
+    .description("Remove a profile from the fallback pool and clear its cooldown.")
+    .action(async (profile: string) => {
+      const removed = await removeFailoverProfile(profile);
+      console.log(removed ? `Removed "${profile}" from the fallback pool.` : `"${profile}" was not in the fallback pool.`);
+    });
+
+  fallback
+    .command("clear")
+    .description("Clear the fallback pool and cooldown state.")
+    .action(async () => {
+      await clearFailoverProfiles();
+      console.log("Cleared fallback pool and cooldowns.");
+    });
+
+  fallback
+    .command("reset")
+    .argument("[profile]", "optional profile name")
+    .description("Clear cooldowns for one profile, or all profiles.")
+    .action(async (profile?: string) => {
+      await clearFailoverCooldown(profile);
+      console.log(profile ? `Cleared cooldown for "${profile}".` : "Cleared all fallback cooldowns.");
+    });
+
+  fallback
+    .command("list")
+    .description("Show fallback pool and cooldown state.")
+    .action(async () => {
+      const store = await loadStore();
+      console.log(`Fallback pool: ${store.failover.profiles.length ? store.failover.profiles.join(" -> ") : "none"}`);
+      const cooldowns = Object.entries(store.failover.cooldowns)
+        .filter(([, cooldown]) => Date.parse(cooldown.until) > Date.now())
+        .sort(([a], [b]) => a.localeCompare(b));
+      if (cooldowns.length === 0) {
+        console.log("Cooldowns: none");
+        return;
+      }
+      console.log("Cooldowns:");
+      for (const [profile, cooldown] of cooldowns) {
+        console.log(`- ${profile}: ${cooldown.reason}, until ${cooldown.until}`);
+      }
     });
 
   const add = program.command("add").description("Add or update a profile.");
@@ -393,6 +483,109 @@ async function handleRun(args: string[]): Promise<void> {
 
   const geminiArgs = normalizeGeminiArgs(rest);
   process.exitCode = await launchGemini({ profileName, args: geminiArgs });
+}
+
+async function handleRunAuto(args: string[]): Promise<void> {
+  const parsed = parseRunAutoArgs(args);
+  process.exitCode = await runAuto(parsed);
+}
+
+function parseRunAutoArgs(args: string[]): {
+  profiles?: string[];
+  args: string[];
+  cooldownMs?: number;
+  maxAttempts?: number;
+} {
+  const options: {
+    profiles?: string[];
+    args: string[];
+    cooldownMs?: number;
+    maxAttempts?: number;
+  } = { args: [] };
+
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index];
+    if (arg === "--") {
+      options.args = args.slice(index + 1);
+      return options;
+    }
+    if (arg === "--profiles") {
+      const value = args[++index];
+      if (!value) throw new CliError("--profiles requires a comma-separated value.");
+      options.profiles = value.split(",").map((name) => name.trim()).filter(Boolean);
+      continue;
+    }
+    if (arg.startsWith("--profiles=")) {
+      options.profiles = arg.slice("--profiles=".length).split(",").map((name) => name.trim()).filter(Boolean);
+      continue;
+    }
+    if (arg === "--cooldown") {
+      const value = args[++index];
+      if (!value) throw new CliError("--cooldown requires a duration like 30m or 2h.");
+      options.cooldownMs = parseDuration(value);
+      continue;
+    }
+    if (arg.startsWith("--cooldown=")) {
+      options.cooldownMs = parseDuration(arg.slice("--cooldown=".length));
+      continue;
+    }
+    if (arg === "--max-attempts") {
+      const value = args[++index];
+      if (!value) throw new CliError("--max-attempts requires a number.");
+      options.maxAttempts = parsePositiveInteger(value, "--max-attempts");
+      continue;
+    }
+    if (arg.startsWith("--max-attempts=")) {
+      options.maxAttempts = parsePositiveInteger(arg.slice("--max-attempts=".length), "--max-attempts");
+      continue;
+    }
+
+    options.args = args.slice(index);
+    return options;
+  }
+
+  return options;
+}
+
+function parsePositiveInteger(value: string, label: string): number {
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed <= 0) {
+    throw new CliError(`${label} must be a positive integer.`);
+  }
+  return parsed;
+}
+
+function printRunHelp(): void {
+  console.log(`Usage: gemini-multi-auth run [profile] -- [gemini args...]
+
+Run the official Gemini CLI with a saved profile.
+
+Examples:
+  gemini-multi-auth run -- -p "Say hello"
+  gemini-multi-auth run personal -- -p "Explain this repo"
+`);
+}
+
+function printRunAutoHelp(): void {
+  console.log(`Usage: gemini-multi-auth run-auto [options] -- [gemini args...]
+
+Run a non-interactive Gemini command with quota-aware profile failover.
+
+Options:
+  --profiles <a,b>       Comma-separated profiles for this run
+  --cooldown <duration>  Cooldown after quota-like failure (default: 1h)
+  --max-attempts <n>     Maximum profiles to try
+  -h, --help             Display help
+
+Examples:
+  gemini-multi-auth fallback set personal work
+  gemini-multi-auth run-auto -- -p "Say hello"
+  gemini-multi-auth run-auto --profiles personal,work --cooldown 2h -- -p "Write tests"
+
+Notes:
+  run-auto retries only after detected quota/rate/credit-style failures.
+  It does not switch accounts inside an already-running Gemini TUI session.
+`);
 }
 
 main().catch((error: unknown) => {

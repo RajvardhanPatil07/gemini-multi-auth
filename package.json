@@ -1,6 +1,6 @@
 {
   "name": "gemini-multi-auth",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Profile and authentication manager for the official Gemini CLI.",
   "type": "module",
   "license": "MIT",
