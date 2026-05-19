@@ -26,7 +26,8 @@
   ],
   "scripts": {
     "clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
-    "build": "npm run clean && tsc -p tsconfig.json",
+    "chmod:bin": "node -e \"const fs=require('node:fs'); for (const f of ['dist/main.js','dist/wrapper.js']) fs.chmodSync(f, 0o755)\"",
+    "build": "npm run clean && tsc -p tsconfig.json && npm run chmod:bin",
     "dev": "tsx src/main.ts",
     "prepack": "npm run build",
     "test": "vitest run",
